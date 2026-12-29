@@ -3,7 +3,7 @@
 var TP = window.TL_PROGRAMS;
 var Cap = window.Capacitor, isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 var P = (Cap && Cap.Plugins) || {};
-var APP_VERSION = "1.5.0";
+var APP_VERSION = "1.6.0";
 
 // ================= Dates =================
 var DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -124,7 +124,7 @@ function streak() {
   while (guard++ < 1500) {
     var d = get(s);
     if (isRestDay(s) && !(d && d.liftDone)) { s = addDays(s, -1); first = false; continue; }
-    if (d && d.liftDone) n++;
+    if (d && (d.liftDone || d.partial)) n++;
     else if (!first) break;
     first = false; s = addDays(s, -1);
     if (s < startDate()) break;
@@ -133,8 +133,8 @@ function streak() {
 }
 function updateHeader() {
   var t = todayS(), ws = weekStart(t), done = 0, sched = 0, cmin = 0, total = 0;
-  for (var i = 0; i < 7; i++) { var x = addDays(ws, i), d = get(x); if (!isRestDay(x) && tracked(x)) sched++; if (d) { if (d.liftDone) done++; cmin += (+d.cardioMin || 0); } }
-  Object.keys(S.days).forEach(function (k) { if (S.days[k].liftDone) total++; });
+  for (var i = 0; i < 7; i++) { var x = addDays(ws, i), d = get(x); if (!isRestDay(x) && tracked(x)) sched++; if (d) { if (d.liftDone || d.partial) done++; cmin += (+d.cardioMin || 0); } }
+  Object.keys(S.days).forEach(function (k) { if (S.days[k].liftDone || S.days[k].partial) total++; });
   document.getElementById("sStreak").textContent = streak();
   document.getElementById("sWeek").textContent = done + "/" + sched;
   document.getElementById("sCardio").textContent = cmin;
@@ -214,10 +214,12 @@ function renderLog() {
     if (W) W.groups.forEach(function (g) { h += exerciseGroup(d, g); });
   } else if (W) {
     h += '<div class="mute small" style="margin:4px 2px 0">' + esc(pname) + ' · ' + esc(W.focus) + '</div>';
+    if (d.partial) { var pp = setProgress(d); h += '<div class="card partialcard"><div class="row between"><div><b>⏹ Partial workout</b><div class="small">Ended early' + (d.endedAt ? ' at ' + fmtTime(new Date(d.endedAt).toISOString()) : '') + ' · ' + pp.done + ' of ' + pp.total + ' sets done, ' + pp.skipped + ' saved as 0 reps</div></div><button class="btn sec sm" data-act="resumewk">Resume</button></div></div>'; }
     W.groups.forEach(function (g) { h += exerciseGroup(d, g); });
   } else {
     h += '<div class="card mute">This workout isn\'t in the program anymore.</div>';
   }
+  if (W && d.workout !== "rest" && !d.partial) { var pc = setProgress(d); if (pc.total && pc.done < pc.total) h += '<button class="btn endbtn full" data-act="endwk">🏁 End workout early</button><div class="small mute" style="text-align:center;margin:6px 0 4px">' + pc.done + ' of ' + pc.total + ' sets done. Sets you haven\'t filled in are saved as 0 reps.</div>'; }
   h += '<h2>Body weight & notes</h2><div class="card"><div class="row" style="gap:10px;margin-bottom:10px"><span class="lbl" style="width:96px">Body wt (lb)</span><input class="field" type="number" inputmode="decimal" id="bodyWeight" value="' + (d.bodyWeight || "") + '" placeholder="optional" style="flex:1"></div><textarea class="field" id="notes" placeholder="How did it feel? PRs, aches, energy…">' + esc(d.notes) + '</textarea></div>';
   view.innerHTML = h;
   if (healthOn()) { var dd = cur; syncHealth(dd).then(function (ch) { if (ch && ui.tab === "log" && ui.cur === dd) render(); }); }
@@ -247,10 +249,10 @@ function exerciseGroup(d, g) {
     sets.forEach(function (s, i) {
       var tr = e.reps[i] || e.reps[e.reps.length - 1] || "";
       var ph = sug && sug.w[i] ? sug.w[i] : (last && last.sets[i] && last.sets[i].w ? last.sets[i].w : "lb");
-      h += '<div class="set' + (e.bw ? " bw" : "") + '"><button class="n setn" data-act="setmenu" data-ex="' + e.id + '" data-i="' + i + '">' + (i + 1) + '</button>';
+      h += '<div class="set' + (e.bw ? " bw" : "") + (s.x ? " skipped" : "") + '"><button class="n setn" data-act="setmenu" data-ex="' + e.id + '" data-i="' + i + '">' + (i + 1) + '</button>';
       if (!e.bw) h += '<input type="number" inputmode="decimal" data-ex="' + e.id + '" data-i="' + i + '" data-f="w" value="' + esc(s.w) + '" placeholder="' + esc(ph) + '"><span class="x">×</span>';
       h += '<input type="number" inputmode="numeric" data-ex="' + e.id + '" data-i="' + i + '" data-f="r" value="' + esc(s.r) + '" placeholder="' + (tr || "max") + '">';
-      h += '<button class="chk' + (s.d ? " on" : "") + '" data-act="set" data-ex="' + e.id + '" data-i="' + i + '">✓</button></div>';
+      h += '<button class="chk' + (s.d ? " on" : s.x ? " skip" : "") + '" data-act="set" data-ex="' + e.id + '" data-i="' + i + '">' + (s.x ? "–" : "✓") + '</button></div>';
     });
     h += '</div><div class="setbtns"><button class="addset" data-act="addset" data-ex="' + e.id + '">+ Add set</button>' + (sets.length > 1 ? '<button class="addset" data-act="rmset" data-ex="' + e.id + '">− Remove set</button>' : '') + '</div><div class="small mute" style="margin-top:4px">Tip: tap a set number to remove that set.</div>' + exNoteBox(d, e) + '</div>';
   });
@@ -266,6 +268,35 @@ function exNoteBox(d, e) {
   if (ln) h += '<div class="small" style="color:var(--blue);margin-bottom:4px">📝 Last time (' + fmtShort(ln.date) + '): ' + esc(ln.text) + '</div>';
   h += '<textarea class="field exnote-in" rows="' + (cur ? Math.min(6, cur.split("\n").length + 1) : 1) + '" data-exnote="' + e.id + '" placeholder="📝 Notes for this exercise: how it felt, form, seat or pin settings…">' + esc(cur) + '</textarea></div>';
   return h;
+}
+function setProgress(d) {
+  var W = dayWorkout(d), o = { total: 0, done: 0, skipped: 0 }; if (!W) return o;
+  W.groups.forEach(function (g) { g.ex.forEach(function (e) { setsFor(d, e).forEach(function (st) { o.total++; if (st.d) o.done++; else if (st.x) o.skipped++; }); }); });
+  return o;
+}
+function confirmEnd() {
+  var d = ensure(ui.cur), pc = setProgress(d), typed = 0, W = dayWorkout(d);
+  W.groups.forEach(function (g) { g.ex.forEach(function (e) { setsFor(d, e).forEach(function (st) { if (!st.d && +st.r > 0) typed++; }); }); });
+  openSheet('<h3>End this workout?</h3><div class="small" style="line-height:1.6;margin-bottom:14px"><b>' + pc.done + ' of ' + pc.total + '</b> sets are ticked.' + (typed ? ' ' + typed + (typed === 1 ? ' more has' : ' more have') + ' reps typed in and will be kept.' : '') + ' Every other set is saved as <b>0 reps</b> and the day is marked <b>Partial</b>.<br><br>You can tap <b>Resume</b> afterwards if you change your mind.</div><div class="row" style="gap:8px"><button class="btn sec" style="flex:1" data-act="sclose">Keep going</button><button class="btn" style="flex:1;background:var(--warn)" data-act="endok">End workout</button></div>');
+}
+function endWorkout() {
+  var d = ensure(ui.cur), W = dayWorkout(d), skipped = 0; if (!W) return;
+  W.groups.forEach(function (g) { g.ex.forEach(function (e) {
+    getSets(d, e).forEach(function (st) {
+      if (st.d) return;
+      if (+st.r > 0) { st.d = true; return; }   // reps typed in but not ticked: keep them
+      st.x = true; st.r = "0"; skipped++;       // nothing entered: saved as 0 reps
+    });
+  }); });
+  autoHabits(d);
+  d.partial = skipped > 0; if (ui.cur === todayS()) d.endedAt = Date.now();
+  stopTimer(); save(); window.scrollTo(0, 0); render();
+  toast(d.partial ? "Workout ended · marked partial" : "Workout complete");
+}
+function resumeWorkout() {
+  var d = ensure(ui.cur), W = dayWorkout(d); if (!W) return;
+  W.groups.forEach(function (g) { g.ex.forEach(function (e) { ((d.ex || {})[e.id] || []).forEach(function (st) { if (st.x) { delete st.x; st.r = ""; } }); }); });
+  d.partial = false; delete d.endedAt; save(); render(); toast("Workout resumed");
 }
 function setMenu(exId, i) {
   var d = ensure(ui.cur), e = findInDay(d, exId), st = getSets(d, e)[i] || {};
@@ -293,15 +324,16 @@ function renderCal() {
   for (var dn = 1; dn <= nd; dn++) {
     var s = y + "-" + pad(m + 1) + "-" + pad(dn), d = get(s), sc = score(d), rest = isRestDay(s);
     var cls = "cell" + (s === t ? " today" : "");
-    if (sc > 0) cls += " s" + sc; else if (rest) cls += " rest"; else if (s < t && tracked(s)) cls += " miss";
+    if (sc > 0) cls += " s" + sc; else if (d && d.partial) cls += " s1"; else if (rest) cls += " rest"; else if (s < t && tracked(s)) cls += " miss";
+    if (d && d.partial) cls += " part";
     if (!rest && s <= t && tracked(s)) sched++;
-    if (d) { if (d.liftDone) done++; cmin += (+d.cardioMin || 0); if (sc === 3) perfect++; }
+    if (d) { if (d.liftDone || d.partial) done++; cmin += (+d.cardioMin || 0); if (sc === 3) perfect++; }
     var w = d ? d.workout : scheduledWorkout(s);
     h += '<button class="' + cls + '" data-act="calday" data-d="' + s + '"><span style="text-align:left">' + dn + '</span>';
-    h += '<span class="dots"><i class="' + (d && d.liftDone ? "on" : "") + '"></i><i class="' + (d && +d.cardioMin > 0 ? "on" : "") + '"></i><i class="' + (d && d.absDone ? "on" : "") + '"></i></span>';
+    h += '<span class="dots"><i class="' + (d && d.liftDone ? "on" : d && d.partial ? "half" : "") + '"></i><i class="' + (d && +d.cardioMin > 0 ? "on" : "") + '"></i><i class="' + (d && d.absDone ? "on" : "") + '"></i></span>';
     h += '<span class="w">' + (w === "rest" ? "R" : (/^\d+$/.test(w) ? "#" + w : esc(String(w).slice(0, 3)))) + '</span></button>';
   }
-  h += '</div><div class="legend"><span><i style="background:var(--acc)"></i>All 3</span><span><i style="background:#24814b"></i>2 of 3</span><span><i style="background:#1e3d2b"></i>1 of 3</span><span><i style="background:#3a2224"></i>Missed</span><span><i style="background:#1a1f23;border:1px solid var(--line)"></i>Rest</span></div>';
+  h += '</div><div class="legend"><span><i style="background:var(--acc)"></i>All 3</span><span><i style="background:#24814b"></i>2 of 3</span><span><i style="background:#1e3d2b"></i>1 of 3</span><span><i style="background:#3a2224"></i>Missed</span><span><i style="border:2px solid var(--warn)"></i>Partial</span><span><i style="background:#1a1f23;border:1px solid var(--line)"></i>Rest</span></div>';
   h += '<div class="mute small" style="margin-top:6px">Dots = Lift · Cardio · Abs. Tap a day to open it.</div></div>';
   var rate = sched ? Math.round(done / sched * 100) : 0;
   h += '<div class="grid2"><div class="kv"><b>' + done + '/' + sched + '</b><span>Workouts done so far</span></div><div class="kv"><b>' + rate + '%</b><span>Success rate</span></div><div class="kv"><b>' + cmin + '</b><span>Cardio minutes</span></div><div class="kv"><b>' + perfect + '</b><span>Perfect days (all 3)</span></div></div>';
@@ -730,12 +762,12 @@ function buildReport(o) {
   // which days are in the report
   var all = datesIn(from, to), t = todayS();
   var dates = all.filter(function (s) { return wkX.indexOf(dayWk(s)) < 0; });
-  var sched = 0, done = 0, cardio = 0, cardioN = 0, perfect = 0, absN = 0, types = {}, bws = [];
+  var sched = 0, done = 0, partialN = 0, cardio = 0, cardioN = 0, perfect = 0, absN = 0, types = {}, bws = [];
   dates.forEach(function (s) {
     var d = get(s), rest = isRestDay(s);
     if (!rest && s <= t && tracked(s)) sched++;
     if (d) {
-      if (d.liftDone) done++;
+      if (d.liftDone || d.partial) done++; if (d.partial) partialN++;
       if (+d.cardioMin > 0 && ctOk(d.cardioType)) { cardio += +d.cardioMin; cardioN++; types[d.cardioType] = (types[d.cardioType] || 0) + (+d.cardioMin); }
       if (score(d) === 3) perfect++; if (d.absDone) absN++;
       var bw = d.bodyWeight || (d.health && d.health.weightLb); if (bw) bws.push({ d: s, w: +bw });
@@ -763,7 +795,7 @@ function buildReport(o) {
   if (sec.summary) {
     var rate = sched ? Math.round(done / sched * 100) : 0;
     var bwTxt = bws.length > 1 ? ((bws[bws.length - 1].w - bws[0].w > 0 ? "+" : "") + (bws[bws.length - 1].w - bws[0].w).toFixed(1) + " lb") : (bws.length ? bws[0].w + " lb" : "-");
-    var tiles = [[done + " / " + sched, "Workouts done"], [rate + "%", "Success rate"], [String(streak()), "Current streak"], [String(cardio), "Cardio minutes"], [String(perfect), "Perfect days (all 3)"], [bwTxt, bws.length > 1 ? "Body weight change" : "Body weight"]];
+    var tiles = [[done + " / " + sched, "Workouts done" + (partialN ? " (" + partialN + " partial)" : "")], [rate + "%", "Success rate"], [String(streak()), "Current streak"], [String(cardio), "Cardio minutes"], [String(perfect), "Perfect days (all 3)"], [bwTxt, bws.length > 1 ? "Body weight change" : "Body weight"]];
     var tw = (CW - 2 * 10) / 3, th = 54;
     tiles.forEach(function (tl, i) {
       var x = M + (i % 3) * (tw + 10), yy = y + Math.floor(i / 3) * (th + 10);
@@ -787,13 +819,13 @@ function buildReport(o) {
         if (dd < from || dd > to) continue;
         var d = get(dd), sc = score(d), rest = isRestDay(dd);
         var c = sc === 3 ? G : sc === 2 ? [46, 150, 92] : sc === 1 ? [170, 220, 190] : rest ? [236, 238, 240] : (dd < t && tracked(dd)) ? [245, 196, 190] : [248, 249, 250];
-        fill(c); doc.roundedRect(x, y, cell, cell, 3, 3, "F");
+        fill(c); doc.roundedRect(x, y, cell, cell, 3, 3, "F"); if (d && d.partial) { doc.setDrawColor(230, 150, 40); doc.setLineWidth(1.6); doc.roundedRect(x + 0.8, y + 0.8, cell - 1.6, cell - 1.6, 3, 3, "S"); }
         font(7.5, "bold"); doc.setTextColor(sc >= 2 ? 255 : 60, sc >= 2 ? 255 : 70, sc >= 2 ? 255 : 76); doc.text(String(pd(dd).getDate()), x + cell / 2, y + 14, { align: "center" });
       }
       y += cell + gap;
     }
     y += 4; font(8, "normal"); col(MU);
-    var lx = M; [[G, "All 3 habits"], [[46, 150, 92], "2 of 3"], [[170, 220, 190], "1 of 3"], [[245, 196, 190], "Missed"], [[236, 238, 240], "Rest"]].forEach(function (l) { fill(l[0]); doc.rect(lx, y - 7, 9, 9, "F"); doc.text(l[1], lx + 13, y); lx += 22 + doc.getTextWidth(l[1]) + 10; });
+    var lx = M; [[G, "All 3 habits"], [[46, 150, 92], "2 of 3"], [[170, 220, 190], "1 of 3"], [[245, 196, 190], "Missed"], [[236, 238, 240], "Rest"], [[245, 184, 75], "Partial (outline)"]].forEach(function (l) { fill(l[0]); doc.rect(lx, y - 7, 9, 9, "F"); doc.text(l[1], lx + 13, y); lx += 22 + doc.getTextWidth(l[1]) + 10; });
     y += 14;
     font(9, "normal"); col(DK); doc.text(pdfText("Habits hit: Lift " + done + "  ·  Cardio " + cardioN + "  ·  Abs " + absN + " days"), M, y); y += 8;
   }
@@ -889,11 +921,13 @@ function buildReport(o) {
       var exLines = 0;
       order.forEach(function (id) {
         if (!exOk(id)) return;
-        var sets = (d.ex || {})[id]; if (!sets) return; var dn = sets.filter(function (x) { return x.d; }); if (!dn.length) return;
+        var sets = (d.ex || {})[id]; if (!sets) return; var dn = sets.filter(function (x) { return x.d; });
+        if (!dn.length) { if (sets.some(function (x) { return x.x; })) { lines.push(exInfo(id).n + ": not done (0 reps)"); exLines++; } return; }
         var e = exInfo(id), txt;
         if (e.bw || !dn.some(function (x) { return +x.w; })) { var tot = dn.reduce(function (a, x) { return a + (+x.r || 0); }, 0); txt = dn.length > 6 ? (tot + " reps in " + dn.length + " sets") : (dn.map(function (x) { return x.r; }).join(", ") + " reps (" + tot + " total)"); }
         else txt = dn.map(function (x) { return x.w + "×" + x.r; }).join(", ");
         if (sec.hr) { var xh2 = d.liftHr && d.liftHr.ex && d.liftHr.ex[id]; if (xh2) txt += "   (HR avg " + xh2.avg + ", peak " + xh2.max + ")"; var xc2 = exCalories(d, e); if (xc2) txt += "   ~" + xc2.kcal + " kcal"; }
+        var nsk = sets.filter(function (x) { return x.x; }).length; if (nsk) txt += "   (" + nsk + (nsk === 1 ? " set" : " sets") + " not done)";
         lines.push(e.n + ": " + txt); exLines++;
         if (sec.notes && d.exNotes && d.exNotes[id]) lines.push("      Note: " + d.exNotes[id].replace(/\s*\n\s*/g, " / "));
       });
@@ -907,8 +941,8 @@ function buildReport(o) {
       font(9.5, "normal"); var wrapped = []; lines.forEach(function (l) { wrapped = wrapped.concat(doc.splitTextToSize(pdfText(l), CW - 14)); });
       need(22 + wrapped.length * 12 + notes.length * 12);
       fill([244, 247, 245]); doc.rect(M, y - 11, CW, 17, "F");
-      font(10.5, "bold"); col(DK); doc.text(pdfText(fmtLong(s) + "  ·  " + (d.workout === "rest" ? "Rest day" : (/^\d+$/.test(d.workout) ? "Workout #" + d.workout : d.workout)) + (W && W.focus && d.workout !== "rest" ? " (" + W.focus + ")" : "")), M + 6, y + 1);
-      font(9, "bold"); doc.setTextColor(20, 120, 70); doc.text(pdfText("Lift " + (d.liftDone ? "Y" : "-") + "   Cardio " + (+d.cardioMin > 0 ? "Y" : "-") + "   Abs " + (d.absDone ? "Y" : "-")), PW - M - 6, y + 1, { align: "right" });
+      font(10.5, "bold"); col(DK); doc.text(pdfText(fmtLong(s) + (d.partial ? "  ·  PARTIAL" : "") + "  ·  " + (d.workout === "rest" ? "Rest day" : (/^\d+$/.test(d.workout) ? "Workout #" + d.workout : d.workout)) + (W && W.focus && d.workout !== "rest" ? " (" + W.focus + ")" : "")), M + 6, y + 1);
+      font(9, "bold"); doc.setTextColor(20, 120, 70); doc.text(pdfText("Lift " + (d.liftDone ? "Y" : d.partial ? "Partial" : "-") + "   Cardio " + (+d.cardioMin > 0 ? "Y" : "-") + "   Abs " + (d.absDone ? "Y" : "-")), PW - M - 6, y + 1, { align: "right" });
       y += 18; font(9.5, "normal"); col(DK);
       wrapped.forEach(function (l) { doc.text(l, M + 8, y); y += 12; });
       if (notes.length) { font(9, "italic"); col(MU); notes.forEach(function (l) { doc.text(l, M + 8, y); y += 12; }); }
@@ -1190,6 +1224,9 @@ function onAct(b, ev) {
     case "rshare": return sharePdf();
     case "rback": return openReportBuilder();
     case "setmenu": return setMenu(b.getAttribute("data-ex"), +b.getAttribute("data-i"));
+    case "endwk": return confirmEnd();
+    case "endok": closeSheet(); return endWorkout();
+    case "resumewk": return resumeWorkout();
     case "setdel": var dd2 = ensure(ui.cur), e3 = findInDay(dd2, b.getAttribute("data-ex")), ss = getSets(dd2, e3), ix2 = +b.getAttribute("data-i"); if (ss.length > 1) ss.splice(ix2, 1); else ss[0] = { w: "", r: "", d: false }; closeSheet(); save(); toast("Set removed"); return render();
     case "rday": var v = +b.getAttribute("data-v"), arr = S.settings.remindDays, ix = arr.indexOf(v); if (ix >= 0) arr.splice(ix, 1); else arr.push(v); save(); scheduleReminders(); return render();
     case "export": var name = "training-log-backup-" + todayS() + ".json"; return shareFile(name, JSON.stringify(S, null, 1), "application/json", true);
@@ -1209,6 +1246,7 @@ function onAct(b, ev) {
   else if (act === "cm") { d.cardioMin = Math.max(0, (+d.cardioMin || 0) + (+b.getAttribute("data-v"))); d.cardioManual = true; delete d.cardioSrc; }
   else if (act === "set") {
     var e = findInDay(d, b.getAttribute("data-ex")), i = +b.getAttribute("data-i"), sets = getSets(d, e), s = sets[i];
+    if (s.x) { delete s.x; s.r = ""; save(); render(); return; }
     var row = b.parentNode; row.querySelectorAll("input").forEach(function (inp) { s[inp.getAttribute("data-f")] = inp.value; });
     if (!s.d) {
       if (!e.bw && !s.w) { var ph = row.querySelector('input[data-f="w"]'); if (ph && ph.placeholder && !isNaN(+ph.placeholder)) s.w = ph.placeholder; }

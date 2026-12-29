@@ -127,3 +127,9 @@ label.sw input{width:22px;height:22px;accent-color:var(--acc)}
 .setbtns .addset{flex:1}
 .exnote{margin-top:10px}
 .exnote-in{font-size:14px;min-height:0;padding:9px 10px;resize:none}
+.endbtn{margin-top:18px;background:none;border:2px solid var(--warn);color:var(--warn)}
+.partialcard{border:2px solid var(--warn);background:#2a2415;margin-top:10px}
+.set.skipped input{opacity:.45;font-style:italic}
+.chk.skip{border-color:#5a4a2a;color:var(--warn);font-size:22px}
+.cell.part{border-color:var(--warn)!important}
+.cell .dots i.half{background:var(--warn)}
