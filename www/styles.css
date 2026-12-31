@@ -133,3 +133,4 @@ label.sw input{width:22px;height:22px;accent-color:var(--acc)}
 .chk.skip{border-color:#5a4a2a;color:var(--warn);font-size:22px}
 .cell.part{border-color:var(--warn)!important}
 .cell .dots i.half{background:var(--warn)}
+.lastrec{font-size:12px;color:var(--blue);margin:-2px 0 4px 30px}

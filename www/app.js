@@ -3,7 +3,7 @@
 var TP = window.TL_PROGRAMS;
 var Cap = window.Capacitor, isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 var P = (Cap && Cap.Plugins) || {};
-var APP_VERSION = "1.6.0";
+var APP_VERSION = "1.7.0";
 
 // ================= Dates =================
 var DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -141,12 +141,21 @@ function updateHeader() {
   document.getElementById("sTotal").textContent = total;
   document.getElementById("progName").textContent = S.programs[S.activeProgramId].name;
 }
+// a set only counts as "recorded" if it was done with more than 0 reps
+function isReal(x) { return !!(x && x.d && !x.x && (+x.r || 0) > 0); }
 function lastFor(exId, before) {
   var keys = Object.keys(S.days).filter(function (k) { return k < before; }).sort().reverse();
-  for (var i = 0; i < keys.length; i++) { var s = (S.days[keys[i]].ex || {})[exId]; if (s && s.some(function (x) { return x.d; })) return { date: keys[i], sets: s }; }
+  for (var i = 0; i < keys.length; i++) { var s = (S.days[keys[i]].ex || {})[exId]; if (s && s.some(isReal)) return { date: keys[i], sets: s }; }
   return null;
 }
-function topWeight(sets) { var m = 0; sets.forEach(function (s) { if (s.d && +s.w > m) m = +s.w; }); return m; }
+// the last real weight x reps for set i (or the last real set of that session) before a date
+function lastRealSet(exId, before, i) {
+  var L = lastFor(exId, before); if (!L) return null;
+  var reals = L.sets.filter(isReal), st = isReal(L.sets[i]) ? L.sets[i] : reals[Math.min(i, reals.length - 1)];
+  return st ? { date: L.date, w: st.w, r: st.r } : null;
+}
+function fmtSet(e, st) { return (e.bw || !(+st.w) ? "" : st.w + " lb × ") + st.r + " reps"; }
+function topWeight(sets) { var m = 0; sets.forEach(function (s) { if (isReal(s) && +s.w > m) m = +s.w; }); return m; }
 function e1rm(w, r) { w = +w; r = +r; if (!w || !r) return 0; return r === 1 ? w : Math.round(w * (1 + r / 30)); }
 function isLower(name) { return /squat|deadlift|lunge|leg|calf|good morning|hip|glute/i.test(name); }
 function exDone(e, sets) {
@@ -157,14 +166,14 @@ function exDone(e, sets) {
 // Suggest next weights from the last session
 function suggest(e, last) {
   if (!last || e.bw) return null;
-  var done = last.sets.filter(function (s) { return s.d && +s.w; });
+  var done = last.sets.filter(function (s) { return isReal(s) && +s.w; });
   if (!done.length) return null;
   var inc = isLower(e.n) ? 10 : 5;
   var same = e.reps.every(function (r) { return r === e.reps[0]; });
   var w = [], hitAll = true;
   e.reps.forEach(function (tr, i) {
     var s = last.sets[i];
-    var hit = s && s.d && (+s.r || 0) >= tr;
+    var hit = isReal(s) && (+s.r || 0) >= tr;
     if (!hit) hitAll = false;
     w.push(s && +s.w ? +s.w : (done[done.length - 1] ? +done[done.length - 1].w : ""));
   });
@@ -234,7 +243,7 @@ function exerciseGroup(d, g) {
     h += '<div class="mute small">' + tgt + '</div>';
     if (e.note) h += '<div class="note">' + esc(e.note) + '</div>';
     if (last) {
-      var ls = last.sets.filter(function (s) { return s.d; });
+      var ls = last.sets.filter(isReal);
       if (e.total) h += '<div class="last">Last (' + fmtShort(last.date) + '): ' + ls.reduce(function (a, s) { return a + (+s.r || 0); }, 0) + ' total reps · best set ' + Math.max.apply(null, ls.map(function (s) { return +s.r || 0; })) + '</div>';
       else h += '<div class="last">Last (' + fmtShort(last.date) + '): ' + ls.map(function (s) { return (e.bw ? "" : (s.w || "–") + "×") + (s.r || "–"); }).join(" · ") + '</div>';
     }
@@ -248,11 +257,12 @@ function exerciseGroup(d, g) {
     if (!e.bw) h += '<div class="set"><span></span><span class="lbl" style="text-align:center">lb</span><span></span><span class="lbl" style="text-align:center">reps</span><span></span></div>';
     sets.forEach(function (s, i) {
       var tr = e.reps[i] || e.reps[e.reps.length - 1] || "";
-      var ph = sug && sug.w[i] ? sug.w[i] : (last && last.sets[i] && last.sets[i].w ? last.sets[i].w : "lb");
+      var ph = sug && sug.w[i] ? sug.w[i] : (last && isReal(last.sets[i]) && last.sets[i].w ? last.sets[i].w : "lb");
       h += '<div class="set' + (e.bw ? " bw" : "") + (s.x ? " skipped" : "") + '"><button class="n setn" data-act="setmenu" data-ex="' + e.id + '" data-i="' + i + '">' + (i + 1) + '</button>';
       if (!e.bw) h += '<input type="number" inputmode="decimal" data-ex="' + e.id + '" data-i="' + i + '" data-f="w" value="' + esc(s.w) + '" placeholder="' + esc(ph) + '"><span class="x">×</span>';
       h += '<input type="number" inputmode="numeric" data-ex="' + e.id + '" data-i="' + i + '" data-f="r" value="' + esc(s.r) + '" placeholder="' + (tr || "max") + '">';
       h += '<button class="chk' + (s.d ? " on" : s.x ? " skip" : "") + '" data-act="set" data-ex="' + e.id + '" data-i="' + i + '">' + (s.x ? "–" : "✓") + '</button></div>';
+      if (s.x || (s.d && !isReal(s)) || (s.r !== "" && s.r != null && +s.r === 0)) { var lr = lastRealSet(e.id, d.date, i); h += '<div class="lastrec">' + (lr ? '↩ Last recorded: <b>' + esc(fmtSet(e, lr)) + '</b> on ' + fmtShort(lr.date) + ', ' + pd(lr.date).getFullYear() : '↩ No earlier recorded set for this exercise') + '</div>'; }
     });
     h += '</div><div class="setbtns"><button class="addset" data-act="addset" data-ex="' + e.id + '">+ Add set</button>' + (sets.length > 1 ? '<button class="addset" data-act="rmset" data-ex="' + e.id + '">− Remove set</button>' : '') + '</div><div class="small mute" style="margin-top:4px">Tip: tap a set number to remove that set.</div>' + exNoteBox(d, e) + '</div>';
   });
@@ -777,7 +787,7 @@ function buildReport(o) {
   var progNames = Object.keys(progs).filter(function (id) { return S.programs[id]; }).map(function (id) { return S.programs[id].name; }).join(", ");
   var exIds = {}; dates.forEach(function (s) { var d = get(s); if (d) Object.keys(d.ex || {}).forEach(function (id) { if (exOk(id) && d.ex[id].some(function (x) { return x.d; })) exIds[id] = 1; }); });
   var exList = Object.keys(exIds).sort(function (a, b) { return exInfo(a).n < exInfo(b).n ? -1 : 1; });
-  function sessOf(id) { return dates.filter(function (s) { var d = get(s); return d && d.ex && d.ex[id] && d.ex[id].some(function (x) { return x.d; }); }); }
+  function sessOf(id) { return dates.filter(function (s) { var d = get(s); return d && d.ex && d.ex[id] && d.ex[id].some(isReal); }); }
 
   // header band
   fill([15, 18, 20]); doc.rect(0, 0, PW, 96, "F");
@@ -866,7 +876,7 @@ function buildReport(o) {
     heading("Personal records (in this range)");
     var prRows = weighted.map(function (id) {
       var best = null; sessOf(id).forEach(function (s) { get(s).ex[id].forEach(function (x) { var v = e1rm(x.w, x.r); if (x.d && v && (!best || v > best.v)) best = { v: v, w: x.w, r: x.r, s: s }; }); });
-      var heavy = null; sessOf(id).forEach(function (s) { get(s).ex[id].forEach(function (x) { if (x.d && +x.w && (!heavy || +x.w > +heavy.w)) heavy = { w: x.w, r: x.r, s: s }; }); });
+      var heavy = null; sessOf(id).forEach(function (s) { get(s).ex[id].forEach(function (x) { if (isReal(x) && +x.w && (!heavy || +x.w > +heavy.w)) heavy = { w: x.w, r: x.r, s: s }; }); });
       return best ? [exInfo(id).n, best.w + " × " + best.r, fmtShort(best.s), "~" + best.v + " lb", heavy.w + " lb (" + fmtShort(heavy.s) + ")"] : null;
     }).filter(Boolean).sort(function (a, b) { return parseInt(b[3].slice(1)) - parseInt(a[3].slice(1)); });
     table(["Lift", "Best set", "Date", "Est. 1-rep max", "Heaviest weight"], prRows, [150, 80, 70, 100, 132]);
@@ -921,13 +931,14 @@ function buildReport(o) {
       var exLines = 0;
       order.forEach(function (id) {
         if (!exOk(id)) return;
-        var sets = (d.ex || {})[id]; if (!sets) return; var dn = sets.filter(function (x) { return x.d; });
-        if (!dn.length) { if (sets.some(function (x) { return x.x; })) { lines.push(exInfo(id).n + ": not done (0 reps)"); exLines++; } return; }
+        var sets = (d.ex || {})[id]; if (!sets) return; var dn = sets.filter(isReal), zeros = sets.filter(function (x) { return x.x || (x.d && !isReal(x)); }).length;
+        var lrp = zeros ? lastRealSet(id, s, 0) : null, lrTxt = lrp ? "   [last recorded " + fmtSet(exInfo(id), lrp) + " on " + fmtShort(lrp.date) + "]" : "";
+        if (!dn.length) { if (zeros) { lines.push(exInfo(id).n + ": not done (0 reps)" + lrTxt); exLines++; } return; }
         var e = exInfo(id), txt;
         if (e.bw || !dn.some(function (x) { return +x.w; })) { var tot = dn.reduce(function (a, x) { return a + (+x.r || 0); }, 0); txt = dn.length > 6 ? (tot + " reps in " + dn.length + " sets") : (dn.map(function (x) { return x.r; }).join(", ") + " reps (" + tot + " total)"); }
         else txt = dn.map(function (x) { return x.w + "×" + x.r; }).join(", ");
         if (sec.hr) { var xh2 = d.liftHr && d.liftHr.ex && d.liftHr.ex[id]; if (xh2) txt += "   (HR avg " + xh2.avg + ", peak " + xh2.max + ")"; var xc2 = exCalories(d, e); if (xc2) txt += "   ~" + xc2.kcal + " kcal"; }
-        var nsk = sets.filter(function (x) { return x.x; }).length; if (nsk) txt += "   (" + nsk + (nsk === 1 ? " set" : " sets") + " not done)";
+        if (zeros) txt += "   (" + zeros + (zeros === 1 ? " set" : " sets") + " at 0)" + lrTxt;
         lines.push(e.n + ": " + txt); exLines++;
         if (sec.notes && d.exNotes && d.exNotes[id]) lines.push("      Note: " + d.exNotes[id].replace(/\s*\n\s*/g, " / "));
       });
